@@ -45,6 +45,24 @@
 	const labelsOf = <T,>(rows: T[] | undefined, key: keyof T) =>
 		(rows ?? []).map((r) => String(r[key]));
 	const countsOf = (rows: { count: number }[] | undefined) => (rows ?? []).map((r) => r.count);
+
+	let sensitivityInteractionsPie = $derived.by(() => {
+		const rows = summary?.sensitivityByInteractions ?? [];
+		const labels = rows.map((r) => String(r.sensitivity));
+		const data = rows.map((r) => Number(r.count) || 0);
+		const ratedTotal = data.reduce((sum, v) => sum + v, 0);
+		const other = Number(summary?.totalInteractions ?? 0) - ratedTotal;
+		if (other > 0) {
+			const existing = labels.findIndex((l) => l.toLowerCase() === 'other');
+			if (existing >= 0) {
+				data[existing] += other;
+			} else {
+				labels.push('Other');
+				data.push(other);
+			}
+		}
+		return { labels, data };
+	});
 </script>
 
 {#if !summary}
@@ -166,14 +184,14 @@
 			<CustomChart
 				title="Sensitivity by Interactions"
 				description="Rated bot answers by sensitivity level."
-				horizontal
-				labels={labelsOf(summary.sensitivityByInteractions, 'sensitivity')}
-				datasets={[{ label: 'Answers', data: countsOf(summary.sensitivityByInteractions) }]}
+				type="pie"
+				labels={sensitivityInteractionsPie.labels}
+				datasets={[{ label: 'Answers', data: sensitivityInteractionsPie.data }]}
 			/>
 			<CustomChart
 				title="Sensitivity by Users"
 				description="A user is counted once in each level they received."
-				horizontal
+				type="pie"
 				labels={labelsOf(summary.sensitivityByUsers, 'sensitivity')}
 				datasets={[{ label: 'Users', data: countsOf(summary.sensitivityByUsers) }]}
 			/>
