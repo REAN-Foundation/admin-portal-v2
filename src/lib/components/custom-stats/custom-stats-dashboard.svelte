@@ -4,6 +4,7 @@
 	import EmptyState from '$lib/components/analytics/EmptyState.svelte';
 	import CustomChart from './custom-chart.svelte';
 	import CustomUsersTable from './custom-users-table.svelte';
+	import CustomFunnel from './custom-funnel.svelte';
 	import type {
 		CustomStatsSummary,
 		CustomStatsUsersPage,
@@ -45,6 +46,13 @@
 	const labelsOf = <T,>(rows: T[] | undefined, key: keyof T) =>
 		(rows ?? []).map((r) => String(r[key]));
 	const countsOf = (rows: { count: number }[] | undefined) => (rows ?? []).map((r) => r.count);
+
+	let droppedOffUsers = $derived(
+		Math.max(
+			0,
+			Number(summary?.usersWithInfo ?? 0) - Number(summary?.usersWithInfoAndInteraction ?? 0)
+		)
+	);
 
 	let sensitivityInteractionsPie = $derived.by(() => {
 		const rows = summary?.sensitivityByInteractions ?? [];
@@ -104,6 +112,12 @@
 			prefix=""
 		/>
 		<NumberCard
+			cardTitle="Users Who Dropped Off After Sharing Info"
+			cardContent={fmt(droppedOffUsers)}
+			additional=""
+			prefix=""
+		/>
+		<NumberCard
 			cardTitle="Peak Registration Day"
 			cardContent={summary.peakRegistrationDay ? fmt(summary.peakRegistrationDay.count) : '-'}
 			additional={summary.peakRegistrationDay
@@ -122,6 +136,8 @@
 	</dl>
 
 	<div class="flex flex-col gap-6 px-4 pb-6 text-sm text-[var(--color-info)]">
+		<CustomFunnel {summary} />
+
 		<CustomChart
 			title="Interactions Over Time"
 			type="line"
