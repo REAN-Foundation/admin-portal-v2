@@ -1,0 +1,86 @@
+name: Harbor-DEV-GHR
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+concurrency:
+  group: harbor-dev-ghr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  Build-Push-Harbor:
+    # Manual runs are limited to develop, so only develop code gets a develop_ tag
+    if: github.ref == 'refs/heads/develop'
+    environment: dev
+    runs-on: [self-hosted, linux, x64, rean-dev-runner]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Declare variables
+        id: vars
+        shell: bash
+        run: |
+          # Exactly 7 characters: the ArgoCD Image Updater filter is ^develop_[a-f0-9]{7}$
+          echo "tag=develop_${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Print Branch Details
+        run: |
+          echo "Branch: ${GITHUB_REF_NAME}"
+          echo "Tag: ${{ steps.vars.outputs.tag }}"
+
+      - name: Set up Docker Buildx
+        id: buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Copy env file
+        run: |
+          aws s3 cp s3://${{ secrets.ENV_FILE_BUCKET_PATH }}/.env ./.env
+
+      - name: Extract ORIGIN from env file
+        shell: bash
+        run: |
+          ORIGIN=$(grep '^ORIGIN=' ./.env | cut -d= -f2-)
+          echo "ORIGIN=$ORIGIN" >> "$GITHUB_ENV"
+
+      - name: Copy constant file
+        run: |
+          aws s3 cp s3://${{ secrets.CONSTANT_FILE_BUCKET_PATH }}/constants.ts ./src/lib
+
+      - name: Copy favicon file
+        run: |
+          aws s3 cp s3://${{ secrets.FAVICON_FILE_BUCKET }}/favicon.png ./static/favicon.png
+
+      - name: Login to Harbor
+        uses: docker/login-action@v3
+        with:
+          registry: artifacts.reanfoundation.org
+          username: ${{ secrets.GHR_HARBOR_USERNAME }}
+          password: ${{ secrets.GHR_HARBOR_PASSWORD }}
+
+      - name: Build and push image to Harbor
+        id: docker_build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./
+          file: ./Dockerfile
+          builder: ${{ steps.buildx.outputs.name }}
+          build-args: |
+            ORIGIN=${{ env.ORIGIN }}
+            ENVIRONMENT=dev
+          push: true
+          tags: artifacts.reanfoundation.org/rean-dev/rean-admin-portal:${{ steps.vars.outputs.tag }}
+
+      - name: Image digest
+        run: echo "${{ steps.docker_build.outputs.digest }}"
