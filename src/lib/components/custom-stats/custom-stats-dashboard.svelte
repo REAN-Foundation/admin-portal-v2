@@ -4,6 +4,7 @@
 	import EmptyState from '$lib/components/analytics/EmptyState.svelte';
 	import CustomChart from './custom-chart.svelte';
 	import CustomUsersTable from './custom-users-table.svelte';
+	import CustomFunnel from './custom-funnel.svelte';
 	import type {
 		CustomStatsSummary,
 		CustomStatsUsersPage,
@@ -45,6 +46,31 @@
 	const labelsOf = <T,>(rows: T[] | undefined, key: keyof T) =>
 		(rows ?? []).map((r) => String(r[key]));
 	const countsOf = (rows: { count: number }[] | undefined) => (rows ?? []).map((r) => r.count);
+
+	let droppedOffUsers = $derived(
+		Math.max(
+			0,
+			Number(summary?.usersWithInfo ?? 0) - Number(summary?.usersWithInfoAndInteraction ?? 0)
+		)
+	);
+
+	let sensitivityInteractionsPie = $derived.by(() => {
+		const rows = summary?.sensitivityByInteractions ?? [];
+		const labels = rows.map((r) => String(r.sensitivity));
+		const data = rows.map((r) => Number(r.count) || 0);
+		const ratedTotal = data.reduce((sum, v) => sum + v, 0);
+		const other = Number(summary?.totalInteractions ?? 0) - ratedTotal;
+		if (other > 0) {
+			const existing = labels.findIndex((l) => l.toLowerCase() === 'other');
+			if (existing >= 0) {
+				data[existing] += other;
+			} else {
+				labels.push('Other');
+				data.push(other);
+			}
+		}
+		return { labels, data };
+	});
 </script>
 
 {#if !summary}
@@ -86,6 +112,12 @@
 			prefix=""
 		/>
 		<NumberCard
+			cardTitle="Users Who Dropped Off After Sharing Info"
+			cardContent={fmt(droppedOffUsers)}
+			additional=""
+			prefix=""
+		/>
+		<NumberCard
 			cardTitle="Peak Registration Day"
 			cardContent={summary.peakRegistrationDay ? fmt(summary.peakRegistrationDay.count) : '-'}
 			additional={summary.peakRegistrationDay
@@ -104,6 +136,8 @@
 	</dl>
 
 	<div class="flex flex-col gap-6 px-4 pb-6 text-sm text-[var(--color-info)]">
+		<CustomFunnel {summary} />
+
 		<CustomChart
 			title="Interactions Over Time"
 			type="line"
@@ -166,14 +200,14 @@
 			<CustomChart
 				title="Sensitivity by Interactions"
 				description="Rated bot answers by sensitivity level."
-				horizontal
-				labels={labelsOf(summary.sensitivityByInteractions, 'sensitivity')}
-				datasets={[{ label: 'Answers', data: countsOf(summary.sensitivityByInteractions) }]}
+				type="pie"
+				labels={sensitivityInteractionsPie.labels}
+				datasets={[{ label: 'Answers', data: sensitivityInteractionsPie.data }]}
 			/>
 			<CustomChart
 				title="Sensitivity by Users"
 				description="A user is counted once in each level they received."
-				horizontal
+				type="pie"
 				labels={labelsOf(summary.sensitivityByUsers, 'sensitivity')}
 				datasets={[{ label: 'Users', data: countsOf(summary.sensitivityByUsers) }]}
 			/>
