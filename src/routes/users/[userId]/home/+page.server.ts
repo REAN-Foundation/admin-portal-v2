@@ -16,19 +16,21 @@ import type {
 	CustomUsersOrder,
 	CustomUsersSortBy
 } from '$lib/types/custom.stats.types';
+import {
+	getWorkflowInstanceStats,
+	getWorkflowDefinitionStats,
+	getDailyTrend
+} from '../../../api/services/workflow-service/workflow.stats';
+import { resolveDateRange, toWorkflowServiceEndDate } from '$lib/utils/date-range.resolver';
 
 //////////////////////////////////////////////////////////////////////////
 
 const DEFAULT_RANGE = 'yearToDate';
+const DEFAULT_VIEW = 'dashboard';
 
 const CUSTOM_USERS_PAGE_SIZE = 20;
 
-const defaultData = {
-	tenantSelected: false,
-	tenantCode: '',
-	range: DEFAULT_RANGE,
-	startDate: '',
-	endDate: '',
+const defaultDashboardData = {
 	series: [],
 	uniqueContentCount: 0,
 	topContent: [],
@@ -42,15 +44,28 @@ const defaultData = {
 	usersOrder: 'desc' as CustomUsersOrder
 };
 
-// Custom dashboard for tenants listed in CUSTOM_STATS_TENANTS (replaces the common cards/charts).
-const loadCustomStats = async (
+const defaultWorkflowSummaryData = {
+	totalInstances: 0,
+	completedInstances: 0,
+	runningInstances: 0,
+	workflows: [],
+	selectedSchemaId: '',
+	selectedSchemaName: '',
+	trendPoints: [],
+	resolvedFrom: '',
+	resolvedTo: ''
+};
+
+// Custom dashboard for tenants listed in CUSTOM_STATS_TENANTS (replaces the common cards/charts
+// on the Dashboard tab; the Workflow Summary tab is unaffected).
+async function loadCustomStats(
 	event: RequestEvent,
 	sessionId: string,
 	tenantCode: string,
 	range: string,
 	startDate: string,
 	endDate: string
-) => {
+) {
 	const params = event.url.searchParams;
 	const usersPage = Math.max(1, parseInt(params.get('usersPage') ?? '1', 10) || 1);
 	const usersSortBy: CustomUsersSortBy =
@@ -93,57 +108,21 @@ const loadCustomStats = async (
 	}
 
 	return {
-		...defaultData,
-		tenantSelected: true,
-		tenantCode,
-		range,
-		startDate,
-		endDate,
 		isCustomTenant: true,
 		customSummary,
 		customUsers,
 		usersSortBy,
 		usersOrder
 	};
-};
+}
 
-export const load: PageServerLoad = async (event: RequestEvent) => {
-	const sessionId: any = event.cookies.get('sessionId');
-
-	if (!event.locals.sessionUser) {
-		throw error(401, 'Unauthorized Access');
-	}
-
-	const roleName = event.locals.sessionUser.roleName;
-	if (
-		roleName !== 'System admin' &&
-		roleName !== 'System user' &&
-		roleName !== 'Tenant admin' &&
-		roleName !== 'Tenant user'
-	) {
-		throw error(401, 'Unauthorized Access');
-	}
-
-	const isSystemAdmin = roleName === 'System admin' || roleName === 'System user';
-	const explicitTenantCode = event.url.searchParams.get('tenantCode');
-	const tenantCode = isSystemAdmin
-		? (explicitTenantCode ?? '')
-		: (event.locals.sessionUser.tenantCode ?? '');
-
-	const range = event.url.searchParams.get('range') || DEFAULT_RANGE;
-	const startDate = event.url.searchParams.get('startDate') ?? '';
-	const endDate = event.url.searchParams.get('endDate') ?? '';
-
-	// Bot-wrapper's stats API has no all-tenants aggregate - a tenant Code is required
-	// for every call, unlike the REANCARE person-stats APIs used by platform-overview.
-	if (!tenantCode) {
-		return { ...defaultData, range, startDate, endDate };
-	}
-
-	if (isCustomStatsTenant(tenantCode)) {
-		return await loadCustomStats(event, sessionId, tenantCode, range, startDate, endDate);
-	}
-
+async function loadDashboard(
+	sessionId: string,
+	tenantCode: string,
+	range: string,
+	startDate: string,
+	endDate: string
+) {
 	const [seriesResult, contentResult, lifetimeResult] = await Promise.allSettled([
 		getDailySeries(sessionId, tenantCode, range, startDate, endDate),
 		getContentFrequency(sessionId, tenantCode, range, startDate, endDate),
@@ -175,17 +154,157 @@ export const load: PageServerLoad = async (event: RequestEvent) => {
 		console.error('Failed to fetch lifetime chat stats:', lifetimeResult.reason);
 	}
 
+	return { series, uniqueContentCount, topContent, lifetimeInteractions, lifetimeUniqueUsers };
+}
+
+async function loadWorkflowSummary(
+	sessionId: string,
+	tenantId: string,
+	createdDateFrom: string,
+	createdDateTo: string,
+	schemaId: string
+) {
+	const [instanceResult, definitionResult] = await Promise.allSettled([
+		getWorkflowInstanceStats(sessionId, tenantId, createdDateFrom, createdDateTo),
+		getWorkflowDefinitionStats(sessionId, tenantId, createdDateFrom, createdDateTo)
+	]);
+
+	let totalInstances = 0;
+	let completedInstances = 0;
+	let runningInstances = 0;
+	if (instanceResult.status === 'fulfilled' && instanceResult.value?.Status === 'success') {
+		const data = instanceResult.value.Data;
+		totalInstances = data?.TotalCount ?? 0;
+		completedInstances = data?.CompletedInstances ?? 0;
+		runningInstances = data?.RunningInstances ?? 0;
+	} else if (instanceResult.status === 'rejected') {
+		console.error('Failed to fetch workflow instance stats:', instanceResult.reason);
+	}
+
+	let workflows = [];
+	if (definitionResult.status === 'fulfilled' && definitionResult.value?.Status === 'success') {
+		workflows = definitionResult.value.Data?.Items ?? [];
+	} else if (definitionResult.status === 'rejected') {
+		console.error('Failed to fetch workflow definition stats:', definitionResult.reason);
+	}
+
+	let selectedSchemaName = '';
+	let trendPoints = [];
+	if (schemaId) {
+		const selected = workflows.find((w: any) => w.SchemaId === schemaId);
+		selectedSchemaName = selected?.SchemaName ?? '';
+
+		try {
+			const trendResult = await getDailyTrend(
+				sessionId,
+				tenantId,
+				schemaId,
+				createdDateFrom,
+				createdDateTo
+			);
+			if (trendResult?.Status === 'success') {
+				trendPoints = trendResult.Data?.Points ?? [];
+			}
+		} catch (err) {
+			console.error('Failed to fetch daily trend:', err);
+		}
+	}
+
 	return {
-		...defaultData,
-		tenantSelected: true,
+		totalInstances,
+		completedInstances,
+		runningInstances,
+		workflows,
+		selectedSchemaId: schemaId,
+		selectedSchemaName,
+		trendPoints
+	};
+}
+
+export const load: PageServerLoad = async (event: RequestEvent) => {
+	const sessionId: any = event.cookies.get('sessionId');
+
+	if (!event.locals.sessionUser) {
+		throw error(401, 'Unauthorized Access');
+	}
+
+	const roleName = event.locals.sessionUser.roleName;
+	if (
+		roleName !== 'System admin' &&
+		roleName !== 'System user' &&
+		roleName !== 'Tenant admin' &&
+		roleName !== 'Tenant user'
+	) {
+		throw error(401, 'Unauthorized Access');
+	}
+
+	const isSystemAdmin = roleName === 'System admin' || roleName === 'System user';
+	const explicitTenantCode = event.url.searchParams.get('tenantCode');
+	const explicitTenantId = event.url.searchParams.get('tenantId');
+	const tenantCode = isSystemAdmin
+		? (explicitTenantCode ?? '')
+		: (event.locals.sessionUser.tenantCode ?? '');
+	const tenantId = isSystemAdmin
+		? (explicitTenantId ?? '')
+		: (event.locals.sessionUser.tenantId ?? '');
+
+	const view = event.url.searchParams.get('view') || DEFAULT_VIEW;
+	const range = event.url.searchParams.get('range') || DEFAULT_RANGE;
+	const startDate = event.url.searchParams.get('startDate') ?? '';
+	const endDate = event.url.searchParams.get('endDate') ?? '';
+	const schemaId = event.url.searchParams.get('schemaId') ?? '';
+
+	// Bot-wrapper's stats API has no all-tenants aggregate, and workflow-service
+	// requires a tenantId on every call - a concrete tenant is required either way.
+	const tenantSelected = view === 'workflow-summary' ? Boolean(tenantId) : Boolean(tenantCode);
+
+	const shared = {
+		tenantSelected,
 		tenantCode,
+		tenantId,
+		view,
 		range,
 		startDate,
 		endDate,
-		series,
-		uniqueContentCount,
-		topContent,
-		lifetimeInteractions,
-		lifetimeUniqueUsers
+		schemaId
 	};
+
+	if (!tenantSelected) {
+		return { ...shared, ...defaultDashboardData, ...defaultWorkflowSummaryData };
+	}
+
+	if (view === 'workflow-summary') {
+		const { from, to } = resolveDateRange(range, startDate, endDate);
+		// Next day is sent as the end date so the whole `to` day is included (see
+		// toWorkflowServiceEndDate); resolvedFrom/resolvedTo below stay as the user's range.
+		const workflowSummary = await loadWorkflowSummary(
+			sessionId,
+			tenantId,
+			from,
+			toWorkflowServiceEndDate(to),
+			schemaId
+		);
+		return {
+			...shared,
+			...defaultDashboardData,
+			...workflowSummary,
+			resolvedFrom: from,
+			resolvedTo: to
+		};
+	}
+
+	if (isCustomStatsTenant(tenantCode)) {
+		const customStats = await loadCustomStats(
+			event,
+			sessionId,
+			tenantCode,
+			range,
+			startDate,
+			endDate
+		);
+		return { ...shared, ...defaultDashboardData, ...customStats, ...defaultWorkflowSummaryData };
+	}
+
+	const dashboard = await loadDashboard(sessionId, tenantCode, range, startDate, endDate);
+	return { ...shared, ...defaultDashboardData, ...dashboard, ...defaultWorkflowSummaryData };
 };

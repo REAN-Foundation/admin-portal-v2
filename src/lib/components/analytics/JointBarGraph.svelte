@@ -7,7 +7,14 @@
 
 	/////////////////////////////////////////////////////////////////////////////
 
-	let { labels, firstDataSource, secondDataSource, title } = $props();
+	let {
+		labels,
+		firstDataSource,
+		secondDataSource,
+		title,
+		firstLabel = 'Patient Registration Month',
+		secondLabel = 'Patient Deregistration Month'
+	} = $props();
 
 	let isValid = $derived(
 		hasChartData(labels) && hasChartData(firstDataSource) && hasChartData(secondDataSource)
@@ -43,7 +50,7 @@
 						backgroundColor: '#31b31c',
 						borderColor: '#5EC009',
 						borderWidth: 1,
-						label: 'Patient Registration Month',
+						label: firstLabel,
 						borderRadius: {
 							topLeft: 4,
 							topRight: 4
@@ -54,7 +61,7 @@
 						backgroundColor: '#e72212',
 						borderColor: '#5EC1E9',
 						borderWidth: 1,
-						label: 'Patient Deregistration Month',
+						label: secondLabel,
 						borderRadius: {
 							topLeft: 4,
 							topRight: 4
