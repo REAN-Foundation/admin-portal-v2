@@ -141,7 +141,7 @@ const isSettingEnabled = (menuName: string, tenantSettings: TenantSettings) => {
 		}
 		return false;
 	}
-	if (menuName === 'Notifications') {
+	if (menuName === 'Notifications' || menuName === 'Bot-Content' || menuName === 'Main-Analytics') {
 		if (tenantSettings.Common.Miscellaneous.Notifications.Enabled) {
 			return true;
 		}
