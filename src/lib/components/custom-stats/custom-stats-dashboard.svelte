@@ -33,6 +33,8 @@
 	// Platform Distribution card is disabled for now; change to true to show it again.
 	const SHOW_PLATFORM_DISTRIBUTION = false;
 
+	let showSliceLabels = $state(true);
+
 	const fmt = (value: number | null | undefined) => Number(value ?? 0).toLocaleString('en-IN');
 	const fmtDate = (value: string) => dayjs(value).format('DD MMM YYYY');
 
@@ -78,7 +80,15 @@
 		<EmptyState message="Custom statistics could not be loaded. Please try again later." />
 	</div>
 {:else}
-	<p class="px-6 pt-3 text-sm text-[var(--color-info)]">Showing data for {periodLabel}</p>
+	<div
+		class="flex flex-col gap-2 px-6 pt-3 text-sm text-[var(--color-info)] md:flex-row md:items-center md:justify-between"
+	>
+		<p>Showing data for {periodLabel}</p>
+		<label class="flex cursor-pointer items-center gap-2">
+			<input type="checkbox" class="checkbox" bind:checked={showSliceLabels} />
+			<span>Show counts and percentages on pie charts</span>
+		</label>
+	</div>
 
 	<dl class="dashboard-cards">
 		<NumberCard
@@ -186,6 +196,7 @@
 			<CustomChart
 				title="Gender Distribution"
 				type="pie"
+				{showSliceLabels}
 				labels={labelsOf(summary.genderDistribution, 'gender')}
 				datasets={[{ label: 'Users', data: countsOf(summary.genderDistribution) }]}
 			/>
@@ -201,6 +212,7 @@
 				title="Sensitivity by Interactions"
 				description="Rated bot answers by sensitivity level."
 				type="pie"
+				{showSliceLabels}
 				labels={sensitivityInteractionsPie.labels}
 				datasets={[{ label: 'Answers', data: sensitivityInteractionsPie.data }]}
 			/>
@@ -208,6 +220,7 @@
 				title="Sensitivity by Users"
 				description="A user is counted once in each level they received."
 				type="pie"
+				{showSliceLabels}
 				labels={labelsOf(summary.sensitivityByUsers, 'sensitivity')}
 				datasets={[{ label: 'Users', data: countsOf(summary.sensitivityByUsers) }]}
 			/>
