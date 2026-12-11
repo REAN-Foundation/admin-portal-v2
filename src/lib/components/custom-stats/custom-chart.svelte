@@ -2,8 +2,9 @@
 	import { onMount, onDestroy } from 'svelte';
 	import Chart from 'chart.js/auto';
 	import { getDoughnutColors, getTickColorDark } from '$lib/themes/theme.selector';
-	import { hasChartData } from '$lib/utils/chart.utils';
+	import { hasChartData, percentOfTotal } from '$lib/utils/chart.utils';
 	import EmptyState from '$lib/components/analytics/EmptyState.svelte';
+	import { createPieCalloutPlugin, PIE_CALLOUT_PADDING } from './pie-callout.plugin';
 
 	//////////////////////////////////////////////////////////////////////////
 	// Small Chart.js wrapper used only by the custom stats dashboard.
@@ -19,7 +20,8 @@
 		horizontal = false,
 		xTitle = '',
 		yTitle = '',
-		height = 320
+		height = 320,
+		showSliceLabels = false
 	}: {
 		title: string;
 		description?: string;
@@ -30,9 +32,13 @@
 		xTitle?: string;
 		yTitle?: string;
 		height?: number;
+		showSliceLabels?: boolean;
 	} = $props();
 
 	const palette = getDoughnutColors();
+
+	const SLICE_LABEL_MIN_PERCENT = 2;
+	const fmtCount = (value: number) => value.toLocaleString('en-IN');
 
 	let isValid = $derived(
 		hasChartData(labels) && datasets.some((dataset) => hasChartData(dataset.data))
@@ -53,9 +59,19 @@
 		const gridColor = isDark() ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)';
 		const circular = type === 'doughnut' || type === 'pie';
 		const showLegend = circular || datasets.length > 1;
+		const sliceLabels = circular && showSliceLabels;
 
 		const config: any = {
 			type,
+			plugins: sliceLabels
+				? [
+						createPieCalloutPlugin({
+							textColor,
+							formatValue: fmtCount,
+							minPercent: SLICE_LABEL_MIN_PERCENT
+						})
+					]
+				: [],
 			data: {
 				labels,
 				datasets: datasets.map((dataset, i) => {
@@ -78,6 +94,7 @@
 				responsive: true,
 				maintainAspectRatio: false,
 				indexAxis: horizontal ? 'y' : 'x',
+				layout: sliceLabels ? { padding: PIE_CALLOUT_PADDING } : {},
 				plugins: {
 					legend: {
 						display: showLegend,
@@ -88,10 +105,8 @@
 						? {
 								callbacks: {
 									label: (context: any) => {
-										const values: number[] = context.dataset.data;
-										const total = values.reduce((sum, v) => sum + (Number(v) || 0), 0);
 										const value = Number(context.raw) || 0;
-										const percent = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0';
+										const percent = percentOfTotal(value, context.dataset.data).toFixed(1);
 										return `${context.label}: ${value} (${percent}%)`;
 									}
 								}
@@ -124,6 +139,7 @@
 		void labels;
 		void datasets;
 		void canvas;
+		void showSliceLabels;
 		render();
 	});
 

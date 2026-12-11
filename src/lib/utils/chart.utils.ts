@@ -18,6 +18,11 @@ export function hasChartData(data: unknown): boolean {
 	return Boolean(data);
 }
 
+export function percentOfTotal(value: unknown, values: unknown[]): number {
+	const total = values.reduce<number>((sum, v) => sum + (Number(v) || 0), 0);
+	return total > 0 ? ((Number(value) || 0) / total) * 100 : 0;
+}
+
 /**
  * Checks if any analytics data exists across all feature tabs.
  * Used by the layout to decide whether to render tabs or a "Data Not Available" message.
