@@ -1,5 +1,5 @@
 import type { PageServerLoad } from './$types';
-import { error, type RequestEvent } from '@sveltejs/kit';
+import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import {
 	getDailySeries,
 	getContentFrequency,
@@ -19,7 +19,8 @@ import type {
 import {
 	getWorkflowInstanceStats,
 	getWorkflowDefinitionStats,
-	getDailyTrend
+	getDailyTrend,
+	tenantHasWorkflows
 } from '../../../api/services/workflow-service/workflow.stats';
 import { resolveDateRange, toWorkflowServiceEndDate } from '$lib/utils/date-range.resolver';
 
@@ -188,17 +189,22 @@ async function loadWorkflowSummary(
 		console.error('Failed to fetch workflow definition stats:', definitionResult.reason);
 	}
 
-	let selectedSchemaName = '';
-	let trendPoints = [];
-	if (schemaId) {
-		const selected = workflows.find((w: any) => w.SchemaId === schemaId);
-		selectedSchemaName = selected?.SchemaName ?? '';
+	const selected =
+		workflows.find((w: any) => w.SchemaId === schemaId) ??
+		workflows.reduce(
+			(best: any, w: any) => (!best || w.CompletionRate > best.CompletionRate ? w : best),
+			null
+		);
+	const selectedSchemaId: string = selected?.SchemaId ?? '';
+	const selectedSchemaName: string = selected?.SchemaName ?? '';
 
+	let trendPoints = [];
+	if (selectedSchemaId) {
 		try {
 			const trendResult = await getDailyTrend(
 				sessionId,
 				tenantId,
-				schemaId,
+				selectedSchemaId,
 				createdDateFrom,
 				createdDateTo
 			);
@@ -215,7 +221,7 @@ async function loadWorkflowSummary(
 		completedInstances,
 		runningInstances,
 		workflows,
-		selectedSchemaId: schemaId,
+		selectedSchemaId,
 		selectedSchemaName,
 		trendPoints
 	};
@@ -254,6 +260,14 @@ export const load: PageServerLoad = async (event: RequestEvent) => {
 	const endDate = event.url.searchParams.get('endDate') ?? '';
 	const schemaId = event.url.searchParams.get('schemaId') ?? '';
 
+	const workflowEnabled = await tenantHasWorkflows(sessionId, tenantId);
+	if (view === 'workflow-summary' && tenantId && !workflowEnabled) {
+		const url = new URL(event.url);
+		url.searchParams.set('view', DEFAULT_VIEW);
+		url.searchParams.delete('schemaId');
+		throw redirect(302, url.pathname + url.search);
+	}
+
 	// Bot-wrapper's stats API has no all-tenants aggregate, and workflow-service
 	// requires a tenantId on every call - a concrete tenant is required either way.
 	const tenantSelected = view === 'workflow-summary' ? Boolean(tenantId) : Boolean(tenantCode);
@@ -262,6 +276,7 @@ export const load: PageServerLoad = async (event: RequestEvent) => {
 		tenantSelected,
 		tenantCode,
 		tenantId,
+		workflowEnabled,
 		view,
 		range,
 		startDate,

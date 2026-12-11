@@ -43,6 +43,17 @@ export const getWorkflowInstanceStats = async (
 	});
 };
 
+export const tenantHasWorkflows = async (sessionId: string, tenantId: string): Promise<boolean> => {
+	if (!tenantId) return false;
+	try {
+		const result = await getWorkflowInstanceStats(sessionId, tenantId);
+		return result?.Status === 'success' && Number(result.Data?.TotalCount ?? 0) > 0;
+	} catch (err) {
+		console.error('Failed to check whether the tenant has workflows:', err);
+		return false;
+	}
+};
+
 export const getWorkflowDefinitionStats = async (
 	sessionId: string,
 	tenantId: string,

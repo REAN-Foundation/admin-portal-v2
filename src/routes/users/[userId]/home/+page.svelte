@@ -100,6 +100,8 @@
 
 	///////////////////////////////////////////////////// Workflow Summary tab
 
+	let workflowTabDisabled = $derived(Boolean(data.tenantId) && !data.workflowEnabled);
+
 	let workflows = $derived(data.workflows ?? []);
 
 	let sortField = $state('CompletionRate');
@@ -255,7 +257,7 @@
 </script>
 
 <div class="px-6 pt-4">
-	<div class="grid w-full grid-cols-3 gap-2 text-center md:flex md:w-auto md:space-x-4">
+	<div class="grid w-full grid-cols-2 gap-2 text-center md:flex md:w-auto md:space-x-4">
 		<button
 			type="button"
 			class="btn {data.view === 'dashboard'
@@ -270,19 +272,16 @@
 			type="button"
 			class="btn {data.view === 'workflow-summary'
 				? 'variant-filled-secondary'
-				: 'variant-soft-secondary'} flex items-center justify-center gap-2"
+				: 'variant-soft-secondary'} flex items-center justify-center gap-2 {workflowTabDisabled
+				? 'cursor-not-allowed opacity-50'
+				: ''}"
+			disabled={workflowTabDisabled}
+			title={workflowTabDisabled ? 'Workflows are not enabled for this client' : undefined}
 			onclick={() => handleViewChange('workflow-summary')}
 		>
 			<Icon icon="material-symbols:table-chart-outline-rounded" class="h-5 w-5" />
 			Workflow Summary
 		</button>
-		<span
-			class="btn variant-soft-secondary flex cursor-not-allowed items-center justify-center gap-2 opacity-50"
-			title="Coming soon"
-		>
-			<Icon icon="material-symbols:monitoring" class="h-5 w-5" />
-			Daily Workflow Monitoring
-		</span>
 	</div>
 
 	<div class="mt-3 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
